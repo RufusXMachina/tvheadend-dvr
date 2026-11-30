@@ -1,0 +1,40 @@
+services:
+  tvheadend-dvr:
+    image: ghcr.io/rufusxmachina/tvheadend-dvr:latest
+    container_name: tvheadend-dvr
+    ports:
+      - "${PORT:-9985}:${PORT:-9985}"
+    environment:
+      - TZ=${TZ:-America/Los_Angeles}
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - PORT=${PORT:-9985}
+      - APP_TITLE=${APP_TITLE:-Tvheadend DVR}
+      - TIME_FORMAT=${TIME_FORMAT:-12h}
+      - PRIME_TIME_HOUR=${PRIME_TIME_HOUR:-19}
+      - BASE_PATH=${BASE_PATH:-}
+      - TVH_URL=${TVH_URL:-http://192.168.1.50:9981}
+      - TVH_USER=${TVH_USER:-admin}
+      - TVH_PASS=${TVH_PASS:-your_tvheadend_password}
+      # Web UI login (set DISABLE_AUTH=true or AUTH_HEADER=Remote-User behind SSO proxy)
+      - DVR_USER=${DVR_USER:-admin}
+      - DVR_PASS=${DVR_PASS:-change_this_password}
+      - DISABLE_AUTH=${DISABLE_AUTH:-false}
+      - AUTH_HEADER=${AUTH_HEADER:-}
+      - DEFAULT_FAVORITES=${DEFAULT_FAVORITES:-}
+      # Built-in background guide sync interval in hours (0 = manual only)
+      - EPG_SYNC_INTERVAL_HOURS=${EPG_SYNC_INTERVAL_HOURS:-0}
+      # Optional Jellyfin or Emby EPG sync into Tvheadend (requires xmltv.sock mount)
+      - JELLYFIN_URL=${JELLYFIN_URL:-}
+      - JELLYFIN_API_KEY=${JELLYFIN_API_KEY:-}
+      - EMBY_URL=${EMBY_URL:-}
+      - EMBY_API_KEY=${EMBY_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+      # Optional mounts for EPG sync, free-space indicator & post-processing log:
+      # - /path/to/tvheadend/XMLTV:/tvh-xmltv
+      # - /path/to/tvheadend/config/epggrab:/tvh-epggrab
+      # - /path/to/tvheadend/config/postproc.log:/tvh-config/postproc.log:ro
+      # - /path/to/plex/Plug-in Support/Databases:/plex-db:ro
+      # - /path/to/tv/library:/tv-library:ro
+    restart: unless-stopped

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tvheadend DVR Scheduler</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="theme-color" content="#080c12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body>
+  <div id="loginView" class="login-wrap" style="display:none">
+    <form class="login-box" onsubmit="doLogin(event)">
+      <div class="brand" style="margin-bottom:20px;font-size:20px">
+        <svg class="brand-icon" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="15" fill="#17202e" stroke="#3b82f6" stroke-width="2.5"/><path d="M22 13L32 21L42 13" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="12" y="21" width="40" height="28" rx="6" fill="#0b111a" stroke="#38bdf8" stroke-width="2.5"/><circle cx="24" cy="35" r="6" fill="#ef4444"/><rect x="34" y="30" width="12" height="3.5" rx="1.75" fill="#e2e8f0"/><rect x="34" y="37" width="9" height="3.5" rx="1.75" fill="#60a5fa"/></svg>
+        <span class="brand-text">Tvheadend DVR</span>
+      </div>
+      <div id="loginErr" class="login-err"></div>
+      <div class="form-row">
+        <label>Username</label>
+        <input id="lUser" type="text" autocomplete="username" required />
+      </div>
+      <div class="form-row">
+        <label>Password</label>
+        <input id="lPass" type="password" autocomplete="current-password" required />
+      </div>
+      <button class="primary" type="submit" style="width:100%;margin-top:8px;padding:10px">Sign In</button>
+    </form>
+  </div>
+
+  <div id="appView" style="display:none">
+    <header>
+      <div class="header-top">
+        <div class="nav-left">
+          <div class="brand">
+            <svg class="brand-icon" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="15" fill="#17202e" stroke="#3b82f6" stroke-width="2.5"/><path d="M22 13L32 21L42 13" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="12" y="21" width="40" height="28" rx="6" fill="#0b111a" stroke="#38bdf8" stroke-width="2.5"/><circle cx="24" cy="35" r="6" fill="#ef4444"/><rect x="34" y="30" width="12" height="3.5" rx="1.75" fill="#e2e8f0"/><rect x="34" y="37" width="9" height="3.5" rx="1.75" fill="#60a5fa"/></svg>
+            <span class="brand-text">Tvheadend DVR</span>
+          </div>
+          <div class="tabs">
+            <button class="tab active" data-tab="guide" onclick="switchTab('guide')">Program Guide</button>
+            <button class="tab" data-tab="upcoming" onclick="switchTab('upcoming')">Scheduled (<span id="cnt-upcoming">0</span>)</button>
+            <button class="tab" data-tab="finished" onclick="switchTab('finished')">Recordings (<span id="cnt-finished">0</span>)</button>
+            <button class="tab" data-tab="autorec" onclick="switchTab('autorec')">Series Rules (<span id="cnt-autorec">0</span>)</button>
+          </div>
+        </div>
+        <div class="controls">
+          <select id="dvrProfile" title="Recording Profile"></select>
+          <button id="syncGuideBtn" class="ghost" style="display:none" onclick="syncGuideNow()" title="Sync EPG from configured media server">&#x21bb; Sync Guide</button>
+          <button class="primary" onclick="openManualModal()">+ Manual Timer</button>
+          <button class="subtle" onclick="openSettingsModal()" title="Display, Favorites & Recording Defaults">&#9881; Settings</button>
+          <button id="logoutBtn" class="subtle" onclick="doLogout()">Sign Out</button>
+        </div>
+      </div>
+      <div id="statusStrip" class="status-strip">
+        <span id="statTuners" class="stat-pill"><span class="stat-dot"></span> Tuners: loading...</span>
+        <span id="statDisk" class="stat-pill">Drive: --</span>
+        <span id="statSync" class="stat-pill" style="display:none"></span>
+        <span id="statConflicts" class="stat-pill" style="display:none" onclick="switchTab('upcoming')"></span>
+        <div class="filter-pills" id="guidePills" style="margin-left:auto">
+          <button class="pill-btn active" data-cat="all" onclick="setCatFilter('all')">All Shows</button>
+          <button class="pill-btn" data-cat="new" onclick="setCatFilter('new')">New</button>
+          <button class="pill-btn" data-cat="movies" onclick="setCatFilter('movies')">Movies</button>
+          <button class="pill-btn" data-cat="sports" onclick="setCatFilter('sports')">Sports</button>
+          <button class="pill-btn" data-cat="news" onclick="setCatFilter('news')">News</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section id="tab-guide">
+        <div class="toolbar">
+          <input id="searchBox" type="search" placeholder="Search 12-day guide (e.g. Seahawks, Jeopardy, Oscars)..." oninput="renderGuide()" />
+          <button class="ghost" onclick="jumpToTime(0)">Now</button>
+          <button class="ghost" onclick="scrollHours(-3)">&laquo; -3h</button>
+          <button class="ghost" onclick="scrollHours(3)">+3h &raquo;</button>
+          <select id="dayJump" onchange="selectDay(parseInt(this.value, 10))" style="width:auto;min-width:124px" title="Jump to day"></select>
+          <button id="primeBtn" class="ghost" onclick="jumpTonight()">7p</button>
+          <select id="channelFilter" onchange="renderGuide()" title="Channel filter">
+            <option value="fav_guide">Favorites with Guide</option>
+            <option value="fav">Favorites Only</option>
+            <option value="guide" selected>All with Guide</option>
+            <option value="all">All Channels</option>
+          </select>
+          <select id="tagFilter" onchange="renderGuide()" style="display:none" title="Tvheadend Channel Tag"></select>
+          <button class="ghost" onclick="loadAll()">Refresh</button>
+        </div>
+
+        <div id="searchStrip" class="search-strip">
+          <div class="search-strip-head">
+            <span id="searchCount">Matches</span>
+            <span style="font-weight:400;color:var(--muted)">Tap a match to view / schedule</span>
+          </div>
+          <div id="searchChips" class="search-chips"></div>
+        </div>
+
+        <div id="guideNotice" style="display:none;margin-bottom:10px;padding:10px 14px;border-radius:10px;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px"></div>
+        <div id="epgShell" class="epg-shell"></div>
+      </section>
+
+      <section id="tab-upcoming" style="display:none">
+        <div id="upcomingGrid" class="grid"></div>
+      </section>
+
+      <section id="tab-finished" style="display:none">
+        <details id="postprocDetails" class="postproc-box">
+          <summary>
+            <span>Post-Processing Status (MKV Remux + Comskip Chapters + Library Refresh)</span>
+            <span id="postprocBadge" class="status-badge status-muted">Checking...</span>
+          </summary>
+          <div id="postprocJobs" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>
+          <pre id="postprocLogTail" class="log-pre"></pre>
+        </details>
+        <div id="finishedGrid" class="grid"></div>
+      </section>
+
+      <section id="tab-autorec" style="display:none">
+        <div id="autorecGrid" class="grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Program Detail & Record Modal -->
+  <dialog id="progModal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <span id="pChannel" class="ch-badge"></span>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span id="pTag" class="status-badge" style="display:none"></span>
+        <span id="pStatus" class="status-badge" style="display:none"></span>
+      </div>
+    </div>
+    <h3 id="pTitle" style="margin:6px 0 4px;font-size:19px"></h3>
+    <div id="pSub" class="sub"></div>
+    <div id="pTime" class="sub" style="margin-top:4px;color:var(--text)"></div>
+    <p id="pDesc" style="font-size:13.5px;line-height:1.5;color:#cbd5e1;margin:12px 0"></p>
+
+    <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px">
+      <div class="form-grid-2">
+        <div class="form-row" style="margin-bottom:8px">
+          <label>Start Early (min)</label>
+          <select id="pPadStart">
+            <option value="0">Default (0m extra)</option>
+            <option value="1">1 min</option>
+            <option value="2">2 min</option>
+            <option value="3">3 min</option>
+            <option value="5">5 min</option>
+            <option value="10">10 min</option>
+            <option value="15">15 min</option>
+          </select>
+        </div>
+        <div class="form-row" style="margin-bottom:8px">
+          <label>End Late (min)</label>
+          <select id="pPadStop">
+            <option value="0">Default (0m extra)</option>
+            <option value="2">2 min</option>
+            <option value="5">5 min</option>
+            <option value="10">10 min</option>
+            <option value="15">15 min</option>
+            <option value="30">30 min (Sports)</option>
+            <option value="60">60 min</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row" style="margin-bottom:4px">
+        <label>Series Rule Mode</label>
+        <select id="pSeriesBtype">
+          <option value="1">New episodes only (skip repeats)</option>
+          <option value="0">All episodes (including repeats)</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="pActions" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px"></div>
+  </dialog>
+
+  <!-- Live Channel Stream / M3U Modal -->
+  <dialog id="channelModal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span id="chModalBadge" class="ch-badge"></span>
+      <button class="subtle" onclick="document.getElementById('channelModal').close()">Close</button>
+    </div>
+    <h3 id="chModalTitle" style="margin:4px 0 6px;font-size:19px"></h3>
+    <div id="chModalNow" class="sub" style="margin-bottom:14px"></div>
+    <div class="form-row">
+      <label>Browser Stream Profile (transcoding required for ATSC MPEG-2 in browser)</label>
+      <select id="chStreamProfile">
+        <option value="webtv-h264-vorbis-mp4">webtv-h264-vorbis-mp4</option>
+        <option value="webtv-vp8-vorbis-webm">webtv-vp8-vorbis-webm</option>
+        <option value="pass">pass (Raw stream)</option>
+      </select>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px">
+      <a id="chM3uLink" class="ghost" style="border:1px solid var(--border);border-radius:8px;padding:7px 12px;color:var(--text);text-decoration:none;font-size:13px;font-weight:600" href="#">&#8681; Download .m3u (VLC / IINA)</a>
+      <button id="chPlayBtn" class="primary">&#9654; Watch in Browser</button>
+    </div>
+  </dialog>
+
+  <!-- Manual Timer Modal -->
+  <dialog id="manualModal">
+    <h3 style="margin-top:0">Schedule Manual Recording</h3>
+    <div class="form-row">
+      <label>Channel</label>
+      <select id="mChannel"></select>
+    </div>
+    <div class="form-row">
+      <label>Title</label>
+      <input id="mTitle" type="text" placeholder="e.g. Sunday Football" />
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Start Time</label>
+        <input id="mStart" type="datetime-local" />
+      </div>
+      <div class="form-row">
+        <label>End Time</label>
+        <input id="mStop" type="datetime-local" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Start Early (min)</label>
+        <input id="mPadStart" type="number" min="0" max="120" value="0" />
+      </div>
+      <div class="form-row">
+        <label>End Late (min)</label>
+        <input id="mPadStop" type="number" min="0" max="180" value="0" />
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="ghost" onclick="document.getElementById('manualModal').close()">Cancel</button>
+      <button class="rec" onclick="submitManual()">Schedule Recording</button>
+    </div>
+  </dialog>
+
+  <!-- Edit Series Rule Modal -->
+  <dialog id="autorecModal">
+    <h3 style="margin-top:0">Edit Series Rule</h3>
+    <input id="arUuid" type="hidden" />
+    <div class="form-row">
+      <label>Show Title</label>
+      <input id="arTitle" type="text" />
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Status</label>
+        <select id="arEnabled">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled (Paused)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Channel</label>
+        <select id="arChannel"></select>
+      </div>
+    </div>
+    <div class="form-row">
+      <label>Episodes to Record</label>
+      <select id="arBtype">
+        <option value="1">New episodes only (skip repeats)</option>
+        <option value="0">All episodes (including repeats)</option>
+      </select>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Start Early (min)</label>
+        <input id="arPadStart" type="number" min="0" max="120" value="0" />
+      </div>
+      <div class="form-row">
+        <label>End Late (min)</label>
+        <input id="arPadStop" type="number" min="0" max="180" value="0" />
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="ghost" onclick="document.getElementById('autorecModal').close()">Cancel</button>
+      <button class="primary" onclick="saveAutorec()">Save Rule</button>
+    </div>
+  </dialog>
+
+  <!-- Settings & Bulk Favorites Modal -->
+  <dialog id="settingsModal">
+    <h3 style="margin-top:0">Display & DVR Settings</h3>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Time Format</label>
+        <select id="sTimeFormat">
+          <option value="auto">Server Default</option>
+          <option value="12h">12-Hour (AM/PM)</option>
+          <option value="24h">24-Hour</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Prime Time Shortcut</label>
+        <select id="sPrimeHour">
+          <option value="18">6:00 PM / 18:00</option>
+          <option value="19">7:00 PM / 19:00</option>
+          <option value="20">8:00 PM / 20:00</option>
+          <option value="21">9:00 PM / 21:00</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Guide Density</label>
+        <select id="sDensity">
+          <option value="comfortable">Comfortable (Larger)</option>
+          <option value="compact">Compact (More rows)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Default Channel View</label>
+        <select id="sDefaultFilter">
+          <option value="guide">All with Guide</option>
+          <option value="fav_guide">Favorites with Guide</option>
+          <option value="fav">Favorites Only</option>
+          <option value="all">All Channels</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Default Start Early (min)</label>
+        <input id="sPadStart" type="number" min="0" max="120" value="0" />
+      </div>
+      <div class="form-row">
+        <label>Default End Late (min)</label>
+        <input id="sPadStop" type="number" min="0" max="180" value="0" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-row">
+        <label>Default DVR Profile</label>
+        <select id="sDvrConfig"></select>
+      </div>
+      <div class="form-row">
+        <label>Default Series Mode</label>
+        <select id="sSeriesBtype">
+          <option value="1">New episodes only</option>
+          <option value="0">All episodes</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-row" style="margin-top:6px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <label>Favorite Channels (<span id="sFavCount">0</span> selected)</label>
+        <div style="display:flex;gap:6px">
+          <input id="sFavSearch" type="search" placeholder="Filter channels..." style="padding:4px 8px;font-size:12px;width:130px" oninput="renderSettingsFavList()" />
+          <button type="button" class="ghost" style="padding:4px 8px;font-size:12px" onclick="bulkFavs(true)">Select Visible</button>
+          <button type="button" class="ghost" style="padding:4px 8px;font-size:12px" onclick="bulkFavs(false)">Clear Visible</button>
+        </div>
+      </div>
+      <div id="sFavList" class="fav-list"></div>
+    </div>
+
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="ghost" onclick="document.getElementById('settingsModal').close()">Cancel</button>
+      <button class="primary" onclick="saveSettings()">Save Settings</button>
+    </div>
+  </dialog>
+
+  <!-- Video Player Modal -->
+  <dialog id="playerModal" class="wide">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 id="playerTitle" style="margin:0;font-size:16px">Playback</h3>
+      <button class="subtle" onclick="closePlayer()">Close</button>
+    </div>
+    <video id="playerVideo" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:10px"></video>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="static/app.js"></script>
+</body>
+</html>
