@@ -43,6 +43,39 @@ fi
 if [ -z "$EP" ]; then
     EP="$(echo "$BASE_NOEXT" | grep -oiE 'S[0-9]{1,4}E[0-9]{1,4}' | head -n1 | tr 'se' 'SE')"
 fi
+if [ -z "$EP" ] && command -v python3 >/dev/null 2>&1; then
+    EP="$(INPUT_LOOKUP="$INPUT_FILE" python3 - << 'PY'
+import glob, json, os
+from datetime import datetime
+
+target = os.environ.get('INPUT_LOOKUP', '')
+best = None
+for path in glob.glob('/config/dvr/log/*'):
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+    except Exception:
+        continue
+    files = d.get('files') or []
+    if any(isinstance(x, dict) and x.get('filename') == target for x in files):
+        best = d
+        break
+
+if best:
+    ep = best.get('episode') or {}
+    snum = ep.get('snum')
+    enum = ep.get('enum')
+    if isinstance(snum, int) and snum > 0 and isinstance(enum, int) and enum > 0:
+        print(f'S{snum:02d}E{enum:02d}')
+    elif isinstance(best.get('start'), (int, float)) and best['start'] > 0:
+        print(datetime.fromtimestamp(int(best['start'])).strftime('%Y-%m-%d'))
+PY
+)"
+fi
+if [ -z "$EP" ]; then
+    BC_DATE="$(ffprobe -v quiet -show_entries format_tags=DATE_BROADCASTED -of default=nw=1:nk=1 "$INPUT_FILE" 2>/dev/null | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n1)"
+    [ -n "$BC_DATE" ] && EP="$BC_DATE"
+fi
 if [ -z "$EP" ]; then
     EP="$(date '+%Y-%m-%d')"
 fi
