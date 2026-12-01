@@ -130,7 +130,7 @@ def build_xmltv_from_plex(db_path: str, lookback_sec: int = 7200) -> tuple[bytes
     cutoff = int(time.time()) - lookback_sec
     rows = cur.execute(
         """
-        SELECT mi.channel_id, mi.begins_at, mi.ends_at, m.id, m.metadata_type, m.title, m."index",
+        SELECT mi.channel_id, mi.begins_at, mi.ends_at, mi.extra_data, m.id, m.metadata_type, m.title, m."index",
                m.summary, m.year, m.originally_available_at, m.content_rating,
                p.id, p.metadata_type, p.title, p."index", gp.id, gp.metadata_type, gp.title
         FROM media_items mi
@@ -146,7 +146,7 @@ def build_xmltv_from_plex(db_path: str, lookback_sec: int = 7200) -> tuple[bytes
     prog_count, min_start, max_stop = 0, None, None
     for row in rows:
         (
-            channel_id, begins_at, ends_at, m_id, m_type, m_title, m_index, m_summary,
+            channel_id, begins_at, ends_at, mi_extra, m_id, m_type, m_title, m_index, m_summary,
             m_year, m_orig_avail, m_rating, p_id, p_type, p_title, p_index, gp_id, gp_type, gp_title,
         ) = row
         ch = channels.get(channel_id)
@@ -178,6 +178,8 @@ def build_xmltv_from_plex(db_path: str, lookback_sec: int = 7200) -> tuple[bytes
                 ET.SubElement(prog_el, "episode-num", {"system": "xmltv_ns"}).text = f"{s_part}.{e_part}."
                 if season_num is not None and ep_num is not None:
                     ET.SubElement(prog_el, "episode-num", {"system": "onscreen"}).text = f"S{season_num:02d}E{ep_num:02d}"
+                elif ep_num is not None:
+                    ET.SubElement(prog_el, "episode-num", {"system": "onscreen"}).text = f"E{ep_num:02d}"
             genres = genres_by_meta.get(show_meta_id) or genres_by_meta.get(m_id) or []
         else:
             ET.SubElement(prog_el, "title", {"lang": "en"}).text = m_title or "Unknown Program"
@@ -191,12 +193,29 @@ def build_xmltv_from_plex(db_path: str, lookback_sec: int = 7200) -> tuple[bytes
             ET.SubElement(prog_el, "desc", {"lang": "en"}).text = m_summary
         for g in genres[:4]:
             ET.SubElement(prog_el, "category", {"lang": "en"}).text = g
-        if isinstance(m_orig_avail, (int, float)) and m_orig_avail < (begins_at - 86400):
+        is_premiere = False
+        if mi_extra:
+            try:
+                is_premiere = str(json.loads(mi_extra).get("at:premiere") or "") == "1"
+            except Exception:
+                pass
+
+        has_past_orig = isinstance(m_orig_avail, (int, float)) and m_orig_avail < (begins_at - 43200)
+        is_live_news_or_sports = bool(genres) and genres[0] in ("News", "Sports")
+        is_paid_prog = (m_title or "") == "Paid Programming" or (gp_title or "") == "Paid Programming"
+
+        if is_premiere:
+            ET.SubElement(prog_el, "new")
+        elif has_past_orig:
             try:
                 orig_str = datetime.fromtimestamp(int(m_orig_avail), tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
                 ET.SubElement(prog_el, "previously-shown", {"start": orig_str})
             except Exception:
                 ET.SubElement(prog_el, "previously-shown")
+        elif m_type == 4 and not is_live_news_or_sports and not is_paid_prog:
+            ET.SubElement(prog_el, "previously-shown")
+        elif m_type == 1 and isinstance(m_year, int) and m_year < datetime.fromtimestamp(int(begins_at), tz=timezone.utc).year:
+            ET.SubElement(prog_el, "previously-shown")
         if m_rating:
             r_el = ET.SubElement(prog_el, "rating", {"system": "VCHIP"})
             ET.SubElement(r_el, "value").text = str(m_rating)
@@ -265,7 +284,7 @@ def build_xmltv_from_media_server(kind: str, base_url: str, api_key: str, lookba
             {
                 "MinEndDate": min_start_dt,
                 "MaxStartDate": max_end_dt,
-                "Fields": "Overview,Genres,OfficialRating,OriginalAirDate",
+                "Fields": "Overview,Genres,OfficialRating,OriginalAirDate,IsRepeat,IsPremiere,IsLive,IsSeries,IsMovie,IsSports,IsNews,EpisodeTitle",
                 "StartIndex": str(start_idx),
                 "Limit": str(page_size),
             },
@@ -330,8 +349,14 @@ def build_xmltv_from_media_server(kind: str, base_url: str, api_key: str, lookba
         for g in genres[:4]:
             ET.SubElement(prog_el, "category", {"lang": "en"}).text = g
 
-        if p.get("IsRepeat"):
-            ET.SubElement(prog_el, "previously-shown")
+        if p.get("IsPremiere") or p.get("IsNew") or (p.get("IsLive") and not p.get("IsRepeat")):
+            ET.SubElement(prog_el, "new")
+        elif p.get("IsRepeat"):
+            orig_ts = parse_iso_ts(str(p.get("OriginalAirDate") or ""))
+            if orig_ts:
+                ET.SubElement(prog_el, "previously-shown", {"start": fmt_xmltv_time(orig_ts)})
+            else:
+                ET.SubElement(prog_el, "previously-shown")
 
         if p.get("OfficialRating"):
             r_el = ET.SubElement(prog_el, "rating", {"system": "VCHIP"})
