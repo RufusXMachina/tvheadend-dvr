@@ -406,10 +406,41 @@ def get_tvh_admin_opener(tvh_url: str, tvh_user: str = "", tvh_pass: str = "", p
     )
 
 
+def ensure_xmltv_priority(opener, tvh_url: str) -> None:
+    with opener.open(f"{tvh_url}/api/epggrab/module/list", timeout=15) as r:
+        mods = json.loads(r.read().decode("utf-8")).get("entries", [])
+    xmltv_uuid = None
+    max_ota_prio = 0
+    xmltv_prio = 0
+    for m in mods:
+        if m.get("status") != "epggrabmodEnabled":
+            continue
+        with opener.open(f"{tvh_url}/api/idnode/load?uuid={m['uuid']}", timeout=15) as r:
+            entries = json.loads(r.read().decode("utf-8")).get("entries", [])
+        if not entries:
+            continue
+        params = {p["id"]: p.get("value") for p in entries[0].get("params", [])}
+        prio = int(params.get("priority") or 0)
+        if m.get("title") == "External: XMLTV":
+            xmltv_uuid = m["uuid"]
+            xmltv_prio = prio
+        elif str(params.get("type")) == "Over-the-air" and prio > max_ota_prio:
+            max_ota_prio = prio
+    if xmltv_uuid and xmltv_prio <= max_ota_prio:
+        new_prio = max(10, max_ota_prio + 1)
+        payload = urllib.parse.urlencode({"node": json.dumps({"uuid": xmltv_uuid, "priority": new_prio})}).encode("utf-8")
+        req = urllib.request.Request(f"{tvh_url}/api/idnode/save", data=payload, method="POST")
+        opener.open(req, timeout=15).read()
+
+
 def auto_map_xmltv_channels(tvh_url: str, tvh_user: str = "", tvh_pass: str = "", passwd_glob: str = DEFAULT_PASSWD_GLOB) -> int:
     opener = get_tvh_admin_opener(tvh_url, tvh_user, tvh_pass, passwd_glob)
     if opener is None:
         return 0
+    try:
+        ensure_xmltv_priority(opener, tvh_url)
+    except Exception:
+        pass
 
     with opener.open(f"{tvh_url}/api/channel/grid?limit=1000", timeout=15) as r:
         tvh_channels = json.loads(r.read().decode("utf-8")).get("entries", [])

@@ -15,7 +15,7 @@ Notes on deploying `tvheadend-dvr` alongside Tvheadend, setting up optional XMLT
    - Pass those credentials to `tvheadend-dvr` as `TVH_USER` and `TVH_PASS`. Without admin privileges, tuner status, series rule updates, padding changes, and XMLTV channel auto-mapping won't work.
 2. Optional XMLTV socket setup (only needed if syncing guide data from Plex, Jellyfin, or Emby):
    - Under `Configuration > General > Base`, set the default view level to `Expert` so EPG grabber module settings are visible.
-   - Under `Configuration > Channel / EPG > EPG Grabber Modules`, enable `External: XMLTV` (priority `1`). You can leave `PSIP: ATSC Grabber` or `EIT` enabled if you still want OTA guide fallback on unmapped subchannels.
+   - Under `Configuration > Channel / EPG > EPG Grabber Modules`, enable `External: XMLTV` and set its priority higher than OTA grabbers (for example `10`, since Tvheadend gives precedence to higher numbers and `PSIP: ATSC Grabber` defaults to `2`). You can leave `PSIP: ATSC Grabber` or `EIT` enabled at lower priority for OTA fallback on unmapped subchannels.
    - Under `Configuration > Channel / EPG > EPG Grabber`, uncheck `Update channel name`, `Update channel number`, and `Update channel icon` if you prefer keeping your existing channel numbering/names untouched.
    - Save changes. Tvheadend will create `epggrab/xmltv.sock` inside its `/config` folder.
 
